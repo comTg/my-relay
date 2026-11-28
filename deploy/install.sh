@@ -1,49 +1,75 @@
 #!/usr/bin/env bash
-# Installs or upgrades baocode-relay on a Linux VPS (systemd). Run as root
-# from an unpacked release (baocode-relay-<version>-<arch>.tar.gz), which
-# has the binary next to this deploy/ directory:
+# Installs or upgrades my-relay on a Linux VPS (systemd). Run as root from
+# an unpacked release (my-relay-<version>-<arch>.tar.gz), or a checkout with
+# the binary given as BINARY=..., which has this deploy/ directory:
 #
-#   sudo ./deploy/install.sh relay.example.com ops@example.com
+#   sudo ./deploy/install.sh 203.0.113.7                         # IP only: self-signed certificate
+#   sudo ./deploy/install.sh relay.example.com ops@example.com   # a domain: Let's Encrypt
 #
-# Again with a newer release to upgrade: config, bans and certificates are
+# Again with a newer binary to upgrade: config, bans and certificates are
 # kept.
 set -euo pipefail
 
 if [[ $EUID -ne 0 ]]; then echo "run as root" >&2; exit 1; fi
-if [[ $# -lt 2 ]]; then
-  echo "usage: $0 <hostname> <contact-email>" >&2
+if [[ $# -lt 1 ]]; then
+  echo "usage: $0 <ip>  |  $0 <hostname> <contact-email>" >&2
   exit 1
 fi
-HOSTNAME_=$1
-CONTACT=$2
+HOST=$1
+CONTACT=${2:-}
+if [[ $HOST =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ || $HOST == *:* ]]; then
+  MODE=ip
+  [[ $HOST == *:* ]] && URL_HOST="[$HOST]" || URL_HOST=$HOST
+else
+  MODE=domain
+  URL_HOST=$HOST
+  [[ -n $CONTACT ]] || { echo "a domain needs a contact email for Let's Encrypt" >&2; exit 1; }
+fi
 HERE=$(cd "$(dirname "$0")" && pwd)
-BINARY=${BINARY:-$HERE/../baocode-relay}
+BINARY=${BINARY:-$HERE/../my-relay}
 [[ -x $BINARY ]] || { echo "no binary at $BINARY (set BINARY=...)" >&2; exit 1; }
 
 echo "== user and directories"
-id baocode-relay >/dev/null 2>&1 ||
-  useradd --system --no-create-home --shell /usr/sbin/nologin baocode-relay
-install -d -m 0755 /etc/baocode-relay
-install -d -m 0750 -o baocode-relay -g baocode-relay /var/lib/baocode-relay
+id my-relay >/dev/null 2>&1 ||
+  useradd --system --no-create-home --shell /usr/sbin/nologin my-relay
+install -d -m 0755 /etc/my-relay
+install -d -m 0750 -o my-relay -g my-relay /var/lib/my-relay
 
 echo "== binary"
-install -m 0755 "$BINARY" /usr/local/bin/baocode-relay.new
-mv -f /usr/local/bin/baocode-relay.new /usr/local/bin/baocode-relay
-/usr/local/bin/baocode-relay --version
+install -m 0755 "$BINARY" /usr/local/bin/my-relay.new
+mv -f /usr/local/bin/my-relay.new /usr/local/bin/my-relay
+/usr/local/bin/my-relay --version
 
-echo "== config"
-if [[ ! -f /etc/baocode-relay/relay.toml ]]; then
-  sed -e "s/^hostname = .*/hostname = \"$HOSTNAME_\"/" \
-      -e "s/^contact = .*/contact = \"$CONTACT\"/" \
-      "$HERE/relay.toml" > /etc/baocode-relay/relay.toml
-  echo "wrote /etc/baocode-relay/relay.toml"
+echo "== config ($MODE)"
+if [[ ! -f /etc/my-relay/relay.toml ]]; then
+  if [[ $MODE == ip ]]; then
+    sed -e "s/^hostname = .*/hostname = \"$HOST\"/" \
+        "$HERE/relay-ip.toml" > /etc/my-relay/relay.toml
+  else
+    sed -e "s/^hostname = .*/hostname = \"$HOST\"/" \
+        -e "s/^contact = .*/contact = \"$CONTACT\"/" \
+        "$HERE/relay.toml" > /etc/my-relay/relay.toml
+  fi
+  echo "wrote /etc/my-relay/relay.toml"
 else
-  echo "kept /etc/baocode-relay/relay.toml"
+  echo "kept /etc/my-relay/relay.toml"
 fi
-[[ -f /etc/baocode-relay/banned.txt ]] || install -m 0644 "$HERE/banned.txt" /etc/baocode-relay/banned.txt
+[[ -f /etc/my-relay/banned.txt ]] || install -m 0644 "$HERE/banned.txt" /etc/my-relay/banned.txt
+
+if [[ $MODE == ip ]]; then
+  echo "== self-signed certificate"
+  if [[ ! -f /etc/my-relay/cert.pem ]]; then
+    /usr/local/bin/my-relay cert "$HOST" --out /etc/my-relay
+    chown my-relay:my-relay /etc/my-relay/key.pem
+    chmod 0600 /etc/my-relay/key.pem
+    chmod 0644 /etc/my-relay/cert.pem
+  else
+    echo "kept /etc/my-relay/cert.pem (clients already trust it)"
+  fi
+fi
 
 echo "== kernel buffers for QUIC"
-cat > /etc/sysctl.d/90-baocode-relay.conf <<'EOF'
+cat > /etc/sysctl.d/90-my-relay.conf <<'EOF'
 net.core.rmem_max = 7500000
 net.core.wmem_max = 7500000
 EOF
@@ -60,18 +86,24 @@ else
 fi
 
 echo "== service"
-install -m 0644 "$HERE/baocode-relay.service" /etc/systemd/system/baocode-relay.service
+install -m 0644 "$HERE/my-relay.service" /etc/systemd/system/my-relay.service
 systemctl daemon-reload
-systemctl enable baocode-relay >/dev/null
-systemctl restart baocode-relay
+systemctl enable my-relay >/dev/null
+systemctl restart my-relay
 sleep 3
-systemctl --no-pager --lines=15 status baocode-relay || true
+systemctl --no-pager --lines=15 status my-relay || true
 
 echo "== checks"
-if curl -fsS http://127.0.0.1:9090/metrics | grep -q baocode_relay_admitted; then
+if curl -fsS http://127.0.0.1:9090/metrics | grep -q my_relay_admitted; then
   echo "metrics: ok"
 else
-  echo "metrics: not answering yet (see journalctl -u baocode-relay)"
+  echo "metrics: not answering yet (see journalctl -u my-relay)"
 fi
-echo "certificate: the first one comes from Let's Encrypt within a minute;"
-echo "  then  curl -fsS https://$HOSTNAME_/healthz  should answer from anywhere."
+if [[ $MODE == ip ]]; then
+  echo "relay URL: https://$URL_HOST"
+  echo "from anywhere:  curl -fsS --cacert cert.pem https://$URL_HOST/healthz"
+  echo "copy /etc/my-relay/cert.pem to every client: they trust the relay through it."
+else
+  echo "certificate: the first one comes from Let's Encrypt within a minute;"
+  echo "  then  curl -fsS https://$URL_HOST/healthz  should answer from anywhere."
+fi

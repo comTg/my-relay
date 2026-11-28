@@ -10,21 +10,21 @@
 
 ## 首次部署
 
-1. 从本仓库的 GitHub Release 下载对应架构的包（`baocode-relay-vX.Y.Z-linux-x86_64.tar.gz` 或 `-aarch64`），传到机器上：
+1. 从本仓库的 GitHub Release 下载对应架构的包（`my-relay-vX.Y.Z-linux-x86_64.tar.gz` 或 `-aarch64`），传到机器上：
 
    ```sh
-   gh release download vX.Y.Z -R baocode-dev/relay -p '*x86_64*'
-   scp baocode-relay-*-x86_64.tar.gz root@<机器>:/root/
+   gh release download vX.Y.Z -R <你的账号>/my-relay -p '*x86_64*'
+   scp my-relay-*-x86_64.tar.gz root@<机器>:/root/
    ```
 
 2. 在机器上安装：
 
    ```sh
-   tar xzf baocode-relay-*-x86_64.tar.gz && cd baocode-relay-*-x86_64
+   tar xzf my-relay-*-x86_64.tar.gz && cd my-relay-*-x86_64
    sudo ./deploy/install.sh relay.example.com ops@example.com
    ```
 
-   脚本会：建 `baocode-relay` 系统用户；装二进制；配置不存在时写 `/etc/baocode-relay/relay.toml`；写空的 `banned.txt`；调大 QUIC 用的内核缓冲区；ufw / firewalld 开着的话就放行端口；装 systemd 服务并启动。
+   脚本会：建 `my-relay` 系统用户；装二进制；配置不存在时写 `/etc/my-relay/relay.toml`；写空的 `banned.txt`；调大 QUIC 用的内核缓冲区；ufw / firewalld 开着的话就放行端口；装 systemd 服务并启动。
 
 3. 等一分钟，Let's Encrypt 证书签下来后，在任何地方检查：
 
@@ -32,15 +32,23 @@
    curl -fsS https://relay.example.com/healthz
    ```
 
-   第一次部署想先试流程，可以在 `relay.toml` 里 `[tls]` 加 `staging = true`，用 Let's Encrypt 的测试环境（证书不受信任，客户端连不上，只用来验证签发），确认没问题后删掉 `/var/lib/baocode-relay/certs` 再改回去。
+   第一次部署想先试流程，可以在 `relay.toml` 里 `[tls]` 加 `staging = true`，用 Let's Encrypt 的测试环境（证书不受信任，客户端连不上，只用来验证签发），确认没问题后删掉 `/var/lib/my-relay/certs` 再改回去。
+
+   **只有 IP、没有域名**：`sudo ./deploy/install.sh 203.0.113.7`。脚本改用 `deploy/relay-ip.toml`，并用 `my-relay cert <ip>` 生成自签证书 `/etc/my-relay/cert.pem`（已存在就保留，因为客户端信任的是它）。把这个 `cert.pem` 拷给每个客户端，作为信任的根证书。检查：
+
+   ```sh
+   curl -fsS --cacert cert.pem https://203.0.113.7/healthz
+   ```
+
+   换 IP 时要重新生成证书（删掉 `cert.pem` 和 `key.pem` 后再跑一次 `install.sh`），客户端也要换上新的 `cert.pem`。
 
 4. 用 Docker 也可以：
 
    ```sh
-   docker build -t baocode-relay .
+   docker build -t my-relay .
    docker run -d --name relay --restart always --network host \
-     -v /etc/baocode-relay:/etc/baocode-relay:ro -v baocode-relay:/var/lib/baocode-relay \
-     baocode-relay
+     -v /etc/my-relay:/etc/my-relay:ro -v my-relay:/var/lib/my-relay \
+     my-relay
    ```
 
    推荐用 `--network host`，因为 UDP 打洞要用到真实的源地址和端口。
@@ -54,13 +62,13 @@
 
   ```
   relay.example.com {
-      reverse_proxy baocode-relay:3340
+      reverse_proxy my-relay:3340
   }
   ```
 
 - compose 里中继和代理在同一个网络，只映射 `7842:7842/udp`；把代理的证书目录只读挂进去。Docker 映射的 UDP 端口走 iptables DNAT，源地址不变，QUIC 地址发现看到的是设备的真实地址。
 - QUIC 用的内核缓冲区（`net.core.rmem_max` / `wmem_max`）是整机的，在宿主机的 `/etc/sysctl.d/` 里设，容器里设不了。
-- 升级：把新的 `baocode-relay` 二进制放进构建目录，`docker compose up -d --build baocode-relay`。
+- 升级：把新的 `my-relay` 二进制放进构建目录，`docker compose up -d --build my-relay`。
 
 ## 升级
 
@@ -70,11 +78,11 @@
 
 | 要做的事 | 怎么做 |
 |---|---|
-| 看日志 | `journalctl -u baocode-relay -f` |
-| 封禁设备 | 往 `/etc/baocode-relay/banned.txt` 加一行 `<设备 id> 原因`，几秒内生效，已连接的会被踢掉 |
+| 看日志 | `journalctl -u my-relay -f` |
+| 封禁设备 | 往 `/etc/my-relay/banned.txt` 加一行 `<设备 id> 原因`，几秒内生效，已连接的会被踢掉 |
 | 解封 | 删掉那一行 |
 | 改限速 | 改 `relay.toml` 的 `[limits]`，几秒内对所有连接（包括已连着的）生效 |
-| 其它配置 | 改完 `systemctl restart baocode-relay` |
+| 其它配置 | 改完 `systemctl restart my-relay` |
 | 看指标 | 在机器上 `curl -s 127.0.0.1:9090/metrics`，或者用 SSH 隧道接 Prometheus |
 
 设备 id 就是 EndpointId（64 位十六进制）。
@@ -83,7 +91,7 @@
 
 ## 指标
 
-我们自己的（前缀 `baocode_relay_`）：
+我们自己的（前缀 `my_relay_`）：
 
 | 指标 | |
 |---|---|
@@ -114,7 +122,7 @@ cargo build --release --example soak
 ./target/release/examples/soak https://relay.example.com 200 120 | tee soak.log
 
 # 同时在中继机器上每 30 秒记一次内存和 CPU
-while sleep 30; do echo "$(date +%T) $(ps -o rss=,%cpu= -C baocode-relay)"; done | tee rss.log
+while sleep 30; do echo "$(date +%T) $(ps -o rss=,%cpu= -C my-relay)"; done | tee rss.log
 ```
 
 看什么：

@@ -1,11 +1,10 @@
 [package]
-name = "baocode-relay"
+name = "my-relay"
 version = "0.1.0"
 edition = "2024"
 publish = false
 license = "MIT"
-repository = "https://github.com/baocode-dev/relay"
-description = "BaoCode's iroh relay: admission by device key, bans, rate limits"
+description = "A personal iroh relay (fork of baocode-dev/relay): admission by device key, bans, rate limits"
 
 [dependencies]
 iroh-relay = { version = "=1.4.1", features = ["server"] }
@@ -21,11 +20,12 @@ toml = "0.9"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 anyhow = "1"
+# `my-relay cert`: a self-signed certificate for a VPS with an IP and no domain.
+rcgen = "0.14"
 
 [dev-dependencies]
 iroh = { version = "=1.4.1", default-features = false, features = ["tls-ring"] }
 tempfile = "3"
-rcgen = "0.14"
 
 [profile.release]
 lto = "thin"

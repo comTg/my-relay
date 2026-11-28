@@ -6,17 +6,17 @@ use std::{
     time::{Duration, Instant},
 };
 
-use baocode_relay::{
-    Relay,
-    config::{AccessFiles, Config, Limits},
-};
 use iroh::{
     Endpoint, EndpointAddr, RelayConfig, RelayMode, RelayUrl, SecretKey, TransportAddr,
     endpoint::{Connection, presets},
 };
+use my_relay::{
+    Relay,
+    config::{AccessFiles, Config, Limits},
+};
 use tokio::time::timeout;
 
-const ALPN: &[u8] = b"baocode/test/1";
+const ALPN: &[u8] = b"my-relay/test/1";
 
 fn unlimited() -> Limits {
     Limits {
@@ -342,8 +342,8 @@ async fn over_tls_with_metrics_as_deployed() {
         metrics = "127.0.0.1:0"
         [tls]
         mode = "files"
-        cert = "{}"
-        key = "{}"
+        cert = '{}'
+        key = '{}'
         "#,
         cert_path.display(),
         key_path.display()
@@ -380,7 +380,7 @@ async fn over_tls_with_metrics_as_deployed() {
         .text()
         .await
         .unwrap();
-    assert!(text.contains("baocode_relay_admitted_total 2"), "{text}");
+    assert!(text.contains("my_relay_admitted_total 2"), "{text}");
     assert!(text.contains("relayserver_bytes_recv"), "{text}");
     // No device ids in there.
     assert!(!text.contains(&key(1).public().to_string()));
@@ -404,8 +404,8 @@ async fn behind_a_proxy_plain_http_with_quic_on_the_certificate() {
         metrics = "127.0.0.1:0"
         [tls]
         mode = "files"
-        cert = "{}"
-        key = "{}"
+        cert = '{}'
+        key = '{}'
         "#,
         cert_path.display(),
         key_path.display()

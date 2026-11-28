@@ -16,7 +16,7 @@ use iroh::{
 use iroh_relay::tls::CaTlsConfig;
 use rustls::pki_types::{CertificateDer, pem::PemObject};
 
-const ALPN: &[u8] = b"baocode/nat-test/1";
+const ALPN: &[u8] = b"my-relay/nat-test/1";
 
 #[tokio::main]
 async fn main() -> Result<()> {

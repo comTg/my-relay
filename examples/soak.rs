@@ -20,7 +20,7 @@ use std::{
 use anyhow::{Context, Result, bail};
 use iroh::{Endpoint, EndpointAddr, RelayMode, RelayUrl, TransportAddr, endpoint::presets};
 
-const ALPN: &[u8] = b"baocode/soak/1";
+const ALPN: &[u8] = b"my-relay/soak/1";
 
 /// Small messages a second, each way, in each pair.
 const MESSAGES_PER_SECOND: u64 = 20;

@@ -15,11 +15,11 @@ set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 TARGET=${1:-target/release}
-if [[ ! -x $TARGET/baocode-relay || ! -x $TARGET/examples/peer ]]; then
-  cargo build --release --bin baocode-relay --example peer
+if [[ ! -x $TARGET/my-relay || ! -x $TARGET/examples/peer ]]; then
+  cargo build --release --bin my-relay --example peer
   TARGET=target/release
 fi
-RELAY=$(realpath "$TARGET/baocode-relay")
+RELAY=$(realpath "$TARGET/my-relay")
 PEER=$(realpath "$TARGET/examples/peer")
 WORK=$(mktemp -d)
 NS=(nat-wan nat-r1 nat-r2 nat-a nat-b)

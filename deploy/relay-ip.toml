@@ -1,0 +1,38 @@
+# /etc/my-relay/relay.toml, for a VPS with an IP and no domain.
+# `install.sh <ip>` writes it; [limits] and the access files are read again
+# every few seconds, other changes need `systemctl restart my-relay`.
+
+# Only a label here: what the certificate is for comes from `my-relay cert <ip>`.
+hostname = "203.0.113.7"
+
+# QUIC address discovery on UDP 7842, which hole punching needs.
+quic = true
+metrics = true
+
+[bind]
+http = "[::]:80"          # captive portal probes
+https = "[::]:443"        # the relay (WebSocket over TLS)
+quic = "[::]:7842"
+metrics = "127.0.0.1:9090"
+
+# A self-signed certificate for the IP (`my-relay cert <ip> --out /etc/my-relay`).
+# Clients connect only if they trust cert.pem as a root
+# (iroh: Endpoint::builder(..).ca_tls_config(CaTlsConfig::custom_roots(..))).
+[tls]
+mode = "files"
+cert = "/etc/my-relay/cert.pem"
+key = "/etc/my-relay/key.pem"
+
+# What each connection may send the relay.
+[limits]
+bytes_per_second = 4194304   # 4 MiB/s
+burst_bytes = 16777216       # 16 MiB
+
+[access]
+# "standard": any device that knows the address may use the relay.
+# Your own devices only: set "" and list their ids in entitlements.json
+# (see deploy/entitlements.example.json); read again every reload_secs.
+default_tier = "standard"
+# entitlements = "/etc/my-relay/entitlements.json"
+banned = "/etc/my-relay/banned.txt"
+reload_secs = 5

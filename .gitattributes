@@ -1,0 +1,3 @@
+# LF everywhere, also in a Windows checkout: deploy/*.sh and the configs
+# are copied to Linux as they are.
+* text=auto eol=lf

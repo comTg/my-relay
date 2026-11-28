@@ -94,7 +94,7 @@ pub enum Tls {
 }
 
 fn default_cert_dir() -> PathBuf {
-    PathBuf::from("/var/lib/baocode-relay/certs")
+    PathBuf::from("/var/lib/my-relay/certs")
 }
 
 /// A token bucket on what each connection sends the relay.
@@ -225,7 +225,7 @@ mod tests {
             [tiers.pro]
             bytes_per_second = 9000
             [access]
-            banned = "/etc/baocode-relay/banned.txt"
+            banned = "/etc/my-relay/banned.txt"
             "#,
         )
         .unwrap();

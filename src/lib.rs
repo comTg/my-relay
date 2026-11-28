@@ -1,4 +1,5 @@
-//! BaoCode's relay: iroh-relay, admitting devices by key (bans first, then
+//! A personal iroh relay, forked from baocode-dev/relay: iroh-relay,
+//! admitting devices by key (bans first, then
 //! entitlements), one rate limit for all, metrics with no identities in
 //! them.
 

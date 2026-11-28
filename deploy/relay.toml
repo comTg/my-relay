@@ -1,4 +1,4 @@
-# /etc/baocode-relay/relay.toml
+# /etc/my-relay/relay.toml
 # Read again every few seconds for [limits]; other changes need a restart.
 
 # This machine's domain. Its DNS record must point straight at the machine
@@ -23,14 +23,14 @@ metrics = "127.0.0.1:9090"
 [tls]
 mode = "letsencrypt"
 contact = "ops@example.com"
-dir = "/var/lib/baocode-relay/certs"
+dir = "/var/lib/my-relay/certs"
 # staging = true          # try the setup out first without Let's Encrypt's rate limits
 
 # Or certificates you renew yourself (read again hourly):
 # [tls]
 # mode = "files"
-# cert = "/etc/baocode-relay/cert.pem"
-# key = "/etc/baocode-relay/key.pem"
+# cert = "/etc/my-relay/cert.pem"
+# key = "/etc/my-relay/key.pem"
 
 # What each connection may send the relay. A device has one connection
 # per relay and talks to one other, so this holds both directions.
@@ -47,10 +47,10 @@ burst_bytes = 16777216       # 16 MiB
 [access]
 # Everyone not listed gets this tier; "" admits only the entitled.
 default_tier = "standard"
-banned = "/etc/baocode-relay/banned.txt"
-# entitlements = "/etc/baocode-relay/entitlements.json"
+banned = "/etc/my-relay/banned.txt"
+# entitlements = "/etc/my-relay/entitlements.json"
 # entitlements_url = "https://accounts.example.com/relay/entitlements"
 # entitlements_token = "..."
-cache = "/var/lib/baocode-relay/entitlements.cache.json"
+cache = "/var/lib/my-relay/entitlements.cache.json"
 reload_secs = 5
 refresh_secs = 300

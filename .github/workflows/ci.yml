@@ -26,7 +26,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: Swatinem/rust-cache@v2
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq conntrack
-      - run: cargo build --release --locked --bin baocode-relay --example peer
+      - run: cargo build --release --locked --bin my-relay --example peer
       - run: sudo bash tests/nat/run.sh target/release
 
   build:
@@ -44,12 +44,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.arch }}
-      - run: cargo build --release --locked --bin baocode-relay
+      - run: cargo build --release --locked --bin my-relay
       - name: Package
         run: |
-          name=baocode-relay-${GITHUB_REF_NAME//\//-}-linux-${{ matrix.arch }}
+          name=my-relay-${GITHUB_REF_NAME//\//-}-linux-${{ matrix.arch }}
           mkdir -p "$name"
-          cp target/release/baocode-relay "$name/"
+          cp target/release/my-relay "$name/"
           cp -r deploy "$name/"
           cp README.md docs/operations.md "$name/"
           tar czf "$name.tar.gz" "$name"

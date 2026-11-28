@@ -1,126 +1,101 @@
-# baocode-relay
+# my-relay
 
-A relay for the BaoCode desktop ↔ phone link.
+自己的 iroh 中继，部署在 VPS 上，让自己的多端项目（Rust、Flutter）互相连通。
 
-Desktop and phone talk QUIC over [iroh](https://github.com/n0-computer/iroh):
-straight to each other when the network allows it (the same LAN, or a hole
-punched through NAT), and through this relay when it does not. The relay only
-forwards encrypted packets between two device keys. It cannot read them, and
-it holds no secret the clients trust.
+fork 自 [baocode-dev/relay](https://github.com/baocode-dev/relay)（MIT），即 BaoCode 桌面端与手机之间用的中继。上游的英文说明见那个仓库；同步上游的方法见文末。
 
-This is [`iroh-relay`](https://crates.io/crates/iroh-relay) embedded in one
-binary, plus:
+## 一、原理
 
-- **Admission by device key.** The key is proven in the relay handshake. The
-  ban list is checked first, then entitlements (a file, or an optional URL
-  whose last answer is cached), then the default tier. Lists are read again
-  every few seconds, and a device that is banned while connected is
-  disconnected.
-- **One rate limit for everyone.** A token bucket on what each connection
-  sends, changeable while running.
-- **Metrics with no identities in them.** Prometheus format, on loopback by
-  default.
-- **QUIC address discovery** (UDP 7842), which NAT hole punching needs.
+各端用 [iroh](https://github.com/n0-computer/iroh)（QUIC，Rust）通信，每台设备的身份是一把 Ed25519 密钥，公钥就是它的 EndpointId，拨号只需要对方的 id：
 
-Clients are not tied to n0's public services. A client ships a list of relays
-(at least two is recommended) and tells the other device which relays it keeps
-to when they pair. A device sends to all the relays it knows of the other until
-a path is chosen, so one relay being down needs no DNS change.
+1. 两端都连上这个中继（WebSocket over TLS，TCP 443）。
+2. 先经中继建立连接，同时通过 UDP 7842 上的 QUIC 地址发现得知自己的公网地址，交换后尝试 UDP 打洞。
+3. 打通就切到直连，中继退出；打不通（对称 NAT、只放行 TCP 的网络）就一直经中继。
 
-## Run it
+两端之间是 iroh 自带的 TLS 1.3 端到端加密，中继只能看到加密后的包和两端的 id。
 
-Try it locally, no configuration or TLS:
+本仓库是 [`iroh-relay`](https://crates.io/crates/iroh-relay) 包成一个程序，外加：按设备公钥准入（封禁名单、白名单）、限速、指标、自签证书生成（`my-relay cert`）。
+
+## 二、本机试一下
+
+不用配置、不用 TLS：
 
 ```sh
-cargo run -- --dev                          # plain HTTP on 127.0.0.1:3340
-cargo run --example peer -- listen http://127.0.0.1:3340
-cargo run --example peer -- dial http://127.0.0.1:3340 <id it printed>
+cargo run -- --dev                                          # 明文 HTTP，127.0.0.1:3340
+cargo run --example peer -- listen http://127.0.0.1:3340    # 打印自己的 id，回显收到的数据
+cargo run --example peer -- dial http://127.0.0.1:3340 <上一步打印的 id>
 ```
 
-Deploy it on a Linux host with a domain pointing straight at it (no CDN
-proxy: UDP 7842 and the WebSocket need the machine's own address):
+## 三、部署到 VPS（只有 IP）
+
+需要：Linux（systemd），放行 TCP 80、TCP 443、UDP 7842（云厂商的安全组也要放行）。
+
+1. 拿到 Linux 二进制，二选一：
+   - 推到 GitHub 后打 `v*` 标签，CI 会构建 x86_64 和 aarch64 的包，放到 Release 里。
+   - 在 VPS 上直接编译：装好 Rust 后 `cargo build --release --locked --bin my-relay`。iroh 编译比较吃内存，1 GB 内存的机器可能要先加 swap。
+2. 安装（第一个参数是 VPS 的公网 IP）：
+
+   ```sh
+   sudo BINARY=target/release/my-relay ./deploy/install.sh 203.0.113.7
+   ```
+
+   脚本会写 `/etc/my-relay/relay.toml`（模板是 `deploy/relay-ip.toml`），生成自签证书 `/etc/my-relay/cert.pem`，再装上 systemd 服务。
+3. 把 VPS 上的 `/etc/my-relay/cert.pem` 拷到本地，随各客户端一起分发，用来信任中继。
+4. 在任意地方检查：`curl -fsS --cacert cert.pem https://203.0.113.7/healthz`
+
+以后有了域名：`sudo ./deploy/install.sh relay.example.com you@example.com`，改用 Let's Encrypt，客户端就不用再带证书了。运维细节（日志、封禁、限速、指标、Docker、反向代理）见 [docs/operations.md](docs/operations.md)。
+
+## 四、只给自己的设备用
+
+默认 `default_tier = "standard"`，任何知道地址的设备都能用（有限速）。只放行自己的设备：
+
+1. 把各端的 EndpointId（64 位十六进制）写进 `/etc/my-relay/entitlements.json`，格式见 `deploy/entitlements.example.json`。
+2. `relay.toml` 里设 `default_tier = ""`，打开 `entitlements = "/etc/my-relay/entitlements.json"`，再 `systemctl restart my-relay`。
+
+之后增删设备只改 `entitlements.json`，几秒内生效，不用重启。
+
+## 五、客户端怎么连
+
+**Rust**：依赖 `iroh` 和 `iroh-relay`，版本和本仓库的 `Cargo.toml` 一致。完整例子见 [examples/peer.rs](examples/peer.rs)。
+
+```rust
+use iroh::{Endpoint, RelayMode, RelayUrl, endpoint::presets};
+use iroh_relay::tls::CaTlsConfig;
+use rustls::pki_types::{CertificateDer, pem::PemObject};
+
+let relay: RelayUrl = "https://203.0.113.7".parse()?;
+let roots = CertificateDer::pem_slice_iter(include_bytes!("cert.pem"))
+    .collect::<Result<Vec<_>, _>>()?;
+let endpoint = Endpoint::builder(presets::Minimal)          // 不用 n0 的公共发现服务
+    .alpns(vec![b"my-app/1".to_vec()])
+    .relay_mode(RelayMode::Custom([relay].into_iter().collect()))
+    .ca_tls_config(CaTlsConfig::custom_roots(roots))         // 信任自签证书
+    .bind()
+    .await?;
+```
+
+另一端拨号时用 `EndpointAddr::from_parts(对方 id, [TransportAddr::Relay(relay)])`。对方的 id 要事先知道，比如扫码配对时交换，BaoCode 的做法见它仓库里的 `docs/mobile-link.md`。
+
+**Flutter**：iroh 没有官方的 Dart 绑定，需要用 Rust 包一层，再通过 FFI 调用：
+
+- 自己写：用 `flutter_rust_bridge`，Rust 部分照上面的写法。
+- 参考 BaoCode 的 `packages/bao_iroh`（手写的 C 接口 + `dart:ffi`）。注意那个仓库是 **GPL-3.0**，直接拷代码的话你的 App 也要按 GPL 开源；而且它还没有自定义根证书的参数，要自己加上 `ca_tls_config`。
+
+## 六、测试
 
 ```sh
-cargo build --release --locked --bin baocode-relay
-sudo ./deploy/install.sh relay.example.com ops@example.com
-```
-
-`install.sh` creates a `baocode-relay` system user, installs the binary and a
-systemd unit, writes `/etc/baocode-relay/relay.toml` if there is none, and
-opens TCP 80, TCP 443 and UDP 7842 in ufw/firewalld when they are active.
-Certificates come from Let's Encrypt on first start.
-
-Docker also works:
-
-```sh
-docker build -t baocode-relay .
-docker run -d --name relay --restart always --network host \
-  -v /etc/baocode-relay:/etc/baocode-relay:ro \
-  -v baocode-relay:/var/lib/baocode-relay \
-  baocode-relay
-```
-
-`--network host` is recommended: QUIC address discovery needs the device's
-real source address and port.
-
-## Configure
-
-Every field has a default, so `--dev` needs no file.
-[`deploy/relay.toml`](deploy/relay.toml) is the commented example; the schema
-lives in [`src/config.rs`](src/config.rs).
-
-The three settings most deployments touch:
-
-```toml
-hostname = "relay.example.com"      # its domain; the certificate is for it
-[access]
-default_tier = "standard"           # "" admits only entitled devices
-banned = "/etc/baocode-relay/banned.txt"
-```
-
-To run behind Caddy, nginx or another TLS terminator, set
-`behind_proxy = true` and point the proxy at `bind.http`. See
-[docs/operations.md](docs/operations.md) for that and for the rest of the
-operational notes.
-
-## Test
-
-```sh
-cargo test                       # unit + integration (dev relay, two relays, bans, limits, TLS)
-sudo tests/nat/run.sh            # Linux, root: cone / symmetric / no-UDP NATs
+cargo test                       # 单元测试 + 集成测试（真 iroh 端点经本机中继）
+sudo tests/nat/run.sh            # 仅 Linux、要 root：锥形 / 对称 / 无 UDP 三种 NAT
 cargo run --release --example soak -- <relay-url> [pairs] [minutes]
 ```
 
-On macOS, run the NAT test in a privileged Linux container:
+## 七、同步上游
 
 ```sh
-docker run --rm --privileged -v "$PWD":/src -w /src rust:1-bookworm bash -c \
-  'apt-get update -qq && apt-get install -y -qq iproute2 iptables conntrack openssl >/dev/null &&
-   update-alternatives --set iptables /usr/sbin/iptables-legacy; bash tests/nat/run.sh'
+git fetch upstream
+git merge upstream/main          # 冲突主要会在改名的地方
 ```
 
-## Layout
+## 许可
 
-| | |
-|---|---|
-| `src/config.rs` | the TOML configuration |
-| `src/access.rs` | admission: bans, entitlements, who is connected, our metrics |
-| `src/lib.rs` | `Relay::spawn`: the iroh-relay server, reload loop, entitlements fetcher |
-| `src/main.rs` | the binary: `--config <file>` or `--dev` |
-| `tests/relay.rs` | real iroh endpoints, no IP transport, through a dev relay |
-| `tests/nat/run.sh` | two NATs in Linux network namespaces (root) |
-| `examples/peer.rs` | a listener and a dialler for trying real networks |
-| `examples/soak.rs` | many pairs through one relay for a long while |
-| `deploy/` | systemd unit, install script, example config and ban list |
-| `docs/operations.md` | deploying, operating, and what is not done yet |
-
-## Release
-
-Tag `v*`: CI tests, runs the NAT cases, builds Linux x86_64 and aarch64
-(glibc 2.35+), and attaches
-`baocode-relay-<tag>-linux-<arch>.tar.gz` (binary + `deploy/` + docs) to a
-GitHub release.
-
-## License
-
-MIT. See [LICENSE](LICENSE).
+MIT，见 [LICENSE](LICENSE)。保留了上游的版权声明。

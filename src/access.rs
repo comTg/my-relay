@@ -95,7 +95,7 @@ pub fn ids<V: Clone>(map: &BTreeMap<String, V>) -> impl Iterator<Item = (Endpoin
 
 /// Counts with no identities in them.
 #[derive(Debug, Default, MetricsGroup)]
-#[metrics(name = "baocode_relay")]
+#[metrics(name = "my_relay")]
 pub struct GateMetrics {
     /// Connections admitted.
     pub admitted: Counter,
