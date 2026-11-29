@@ -202,6 +202,7 @@ impl AccessControl for Gate {
     async fn on_connect(&self, request: &ClientRequest) -> Access {
         let id = request.endpoint_id();
         let rules = self.0.rules.read().unwrap_or_else(|e| e.into_inner());
+        // The peer's address is on the enclosing `conn` span.
         match rules.decide(&id) {
             Decision::Allow(tier) => {
                 self.0.metrics.admitted.inc();
@@ -210,19 +211,29 @@ impl AccessControl for Gate {
                     tier: tier.clone(),
                     connections: Vec::new(),
                 });
-                entry.tier = tier;
+                entry.tier = tier.clone();
                 entry.connections.push(request.connection_id());
+                let connections = entry.connections.len();
+                tracing::info!(
+                    device = %id,
+                    tier = %tier,
+                    connections,
+                    online = connected.len(),
+                    "device connected"
+                );
                 self.count(&connected);
                 Access::Allow
             }
             Decision::Banned => {
                 self.0.metrics.denied_banned.inc();
+                tracing::info!(device = %id, "device denied: banned");
                 Access::Deny {
                     reason: Some("banned".into()),
                 }
             }
             Decision::NotEntitled => {
                 self.0.metrics.denied_unentitled.inc();
+                tracing::info!(device = %id, "device denied: not entitled");
                 Access::Deny {
                     reason: Some("not entitled".into()),
                 }
@@ -236,6 +247,7 @@ impl AccessControl for Gate {
             entry.connections.retain(|c| *c != connection);
             if entry.connections.is_empty() {
                 connected.remove(&id);
+                tracing::info!(device = %id, online = connected.len(), "device disconnected");
             }
         }
         self.count(&connected);

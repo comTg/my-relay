@@ -87,6 +87,13 @@
 
 设备 id 就是 EndpointId（64 位十六进制）。
 
+谁用过中继看日志：设备连上记一行 `device connected`（带 `peer=` 来源地址、`device=` 设备 id、档位、当前在线数），最后一条连接断开记 `device disconnected`，被拒记 `device denied`。
+
+```sh
+journalctl -u my-relay | grep -E 'device (connected|disconnected|denied)'
+journalctl -u my-relay | grep -oE 'device=[0-9a-f]{64}' | sort | uniq -c   # 每台设备连过几次
+```
+
 `reload` 出错时（比如名单文件写坏了），旧规则继续生效，日志里只报一次。
 
 ## 指标
@@ -103,7 +110,7 @@
 
 iroh-relay 自带的（前缀 `relayserver_`）：`bytes_sent`、`bytes_recv`、`bytes_rx_ratelimited_total`、`conns_rx_ratelimited_total`、`accepts`、`disconnects` 等。
 
-这些指标都只有总数，不含设备 id、IP 或流量内容。
+这些指标都只有总数，不含设备 id、IP 或流量内容（设备 id 和来源地址只在日志里）。
 
 ## 带宽估算
 
